@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>2026 收支紀錄</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: "Segoe UI", Roboto, Arial; margin: 24px; color: #111; }
+    h1 { margin: 0 0 8px; }
+    .sub { color: #666; margin-bottom: 16px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+    .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px; background: #fff; }
+    .form-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    label { font-size: 12px; color: #666; display: block; margin-bottom: 6px; }
+    input, select, button { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #d1d5db; }
+    button.primary { background: #2563eb; color: #fff; border: none; cursor: pointer; }
+    button.primary:hover { filter: brightness(1.05); }
+    .toolbar { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+    .pill { padding: 8px 12px; border-radius: 999px; background: #f3f4f6; color: #555; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; font-size: 14px; }
+    th { text-align: left; color: #555; }
+    .amount.income { color: #16a34a; font-weight: 600; }
+    .amount.expense { color: #dc2626; font-weight: 600; }
+    .actions { display: flex; gap: 8px; }
+    .btn { padding: 6px 10px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; font-size: 12px; }
+    .btn.warn { border-color: #fecaca; color: #b91c1c; }
+    .btn.edit { border-color: #bfdbfe; color: #1d4ed8; }
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+    .stat { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }
+    .stat .label { font-size: 12px; color: #666; }
+    .stat .value { font-size: 18px; margin-top: 4px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .form-row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>2026 收支紀錄</h1>
+    <div class="sub">輸入日期、類型、金額與細項說明，按下確認後自動匯入並更新月份圖表。紀錄跟著網址跑。</div>
+  </header>
+
+  <section class="grid">
+    <!-- 左側：輸入與清單 -->
+    <div class="card">
+      <h2 style="margin:0 0 12px;font-size:18px;">新增／修改紀錄</h2>
+      <form id="recordForm">
+        <div class="form-row">
+          <div>
+            <label>日期</label>
+            <input id="dateInput" type="date" min="2026-01-01" max="2026-12-31" required />
+          </div>
+          <div>
+            <label>類型</label>
+            <select id="typeInput">
+              <option value="income">收入</option>
+              <option value="expense">支出</option>
+            </select>
+          </div>
+          <div>
+            <label>金額</label>
+            <input id="amountInput" type="number" step="0.01" min="0" placeholder="例如 1200" required />
+          </div>
+          <div>
+            <label>細項說明</label>
+            <input id="descInput" type="text" placeholder="原因或用途（可留空）" />
+          </div>
+          <div style="align-self:end;">
+            <button class="primary" id="submitBtn" type="submit">確認匯入</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="toolbar">
+        <select id="monthFilter">
+          <option value="all">全部月份</option>
+          <option value="2026-01">2026-01</option>
+          <option value="2026-02">2026-02</option>
+          <option value="2026-03">2026-03</option>
+          <option value="2026-04">2026-04</option>
+          <option value="2026-05">2026-05</option>
+          <option value="2026-06">2026-06</option>
+          <option value="2026-07">2026-07</option>
+          <option value="2026-08">2026-08</option>
+          <option value="2026-09">2026-09</option>
+          <option value="2026-10">2026-10</option>
+          <option value="2026-11">2026-11</option>
+          <option value="2026-12">2026-12</option>
+        </select>
+        <span class="pill" id="countInfo">0 筆紀錄</span>
+        <div class="actions" style="margin-left:auto;">
+          <button class="btn" id="exportBtn" type="button">匯出 JSON</button>
+          <button class="btn warn" id="clearBtn" type="button">清除全部</button>
+        </div>
+      </div>
+
+      <div class="summary">
+        <div class="stat">
+          <div class="label">收入合計</div>
+          <div class="value" id="sumIncome">0</div>
+        </div>
+        <div class="stat">
+          <div class="label">支出合計</div>
+          <div class="value" id="sumExpense">0</div>
+        </div>
+        <div class="stat">
+          <div class="label">淨額（收入−支出）</div>
+          <div class="value" id="netAmount">0</div>
+        </div>
+      </div>
+
+      <table id="recordsTable">
+        <thead>
+          <tr>
+            <th>日期</th>
+            <th>類型</th>
+            <th>金額</th>
+            <th>細項說明</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div class="sub">資料會儲存在網址參數（可分享），同時也寫入 LocalStorage 以便離線使用。</div>
+    </div>
+
+    <!-- 右側：圖表 -->
+    <div class="card">
+      <h2 style="margin:0 0 12px;font-size:18px;">月份圖表</h2>
+      <canvas id="monthChart" height="220"></canvas>
+      <div class="sub">可用上方月份選單切換顯示範圍。</div>
+    </div>
+  </section>
+
+  <script>
+    // --- 儲存機制：網址參數 + LocalStorage ---
+    const STORAGE_KEY = 'finance_2026_records';
+
+    const loadFromURL = () => {
+      const params = new URLSearchParams(window.location.search);
+      const data = params.get('records');
+      try { return data ? JSON.parse(decodeURIComponent(data)) : null; }
+      catch { return null; }
+    };
+    const saveToURL = (records) => {
+      const params = new URLSearchParams(window.location.search);
+      params.set('records', encodeURIComponent(JSON.stringify(records)));
+      history.replaceState(null, '', '?' + params.toString());
+    };
+
+    const loadFromLocal = () => JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    const saveToLocal = (records) => localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+
+    // 以網址為主，沒有就用 LocalStorage
+    let records = loadFromURL() ?? loadFromLocal();
+
+    // --- DOM 參照 ---
+    const form = document.getElementById('recordForm');
+    const dateInput = document.getElementById('dateInput');
+    const typeInput = document.getElementById('typeInput');
+    const amountInput = document.getElementById('amountInput');
+    const descInput = document.getElementById('descInput');
+    const submitBtn = document.getElementById('submitBtn');
+
+    const monthFilter = document.getElementById('monthFilter');
+    const recordsTableBody = document.querySelector('#recordsTable tbody');
+    const sumIncomeEl = document.getElementById('sumIncome');
+    const sumExpenseEl = document.getElementById('sumExpense');
+    const netAmountEl = document.getElementById('netAmount');
+    const countInfoEl = document.getElementById('countInfo');
+    const exportBtn = document.getElementById('exportBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    // --- 編輯狀態 ---
+    let editingId = null;
+
+    // --- 初始化日期為今天（若在 2026 年外，留空） ---
+    (function initDate() {
+      const today = new Date();
+      const y = today.getFullYear();
+      const m = String(today.getMonth() + 1).padStart(2, '0');
+      const d = String(today.getDate()).padStart(2, '0');
+      const iso = `${y}-${m}-${d}`;
+      if (y === 2026) dateInput.value = iso;
+    })();
+
+    // --- 事件：提交（新增或更新） ---
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const date = dateInput.value;
+      const type = typeInput.value;
+      const amount = parseFloat(amountInput.value);
+      const desc = descInput.value.trim();
+
+      if (!date) { alert('請選擇日期'); return; }
+      if (!['income','expense'].includes(type)) { alert('請選擇正確的類型'); return; }
+      if (isNaN(amount) || amount <= 0) { alert('請輸入正數金額'); return; }
+
+      if (editingId) {
+        // 更新
+        records = records.map(r => r.id === editingId ? { ...r, date, type, amount, desc } : r);
+        editingId = null;
+        submitBtn.textContent = '確認匯入';
+      } else {
+        // 新增
+        const id = crypto.randomUUID();
+        records.push({ id, date, type, amount, desc });
+      }
+
+      persistAndRender();
+      form.reset();
+    });
+
+    // --- 編輯 ---
+    function editRecord(id) {
+      const r = records.find(x => x.id === id);
+      if (!r) return;
+      dateInput.value = r.date;
+      typeInput.value = r.type;
+      amountInput.value = r.amount;
+      descInput.value = r.desc || '';
+      editingId = id;
+      submitBtn.textContent = '更新';
+      dateInput.focus();
+    }
+
+    // --- 刪除 ---
+    function deleteRecord(id) {
+      if (!confirm('確定要刪除這筆紀錄嗎？')) return;
+      records = records.filter(r => r.id !== id);
+      // 若刪除的是正在編輯的那筆，重置狀態
+      if (editingId === id) {
+        editingId = null;
+        submitBtn.textContent = '確認匯入';
+        form.reset();
+      }
+      persistAndRender();
+    }
+
+    // --- 匯出 JSON ---
+    exportBtn.addEventListener('click', () => {
+      const dataStr = JSON.stringify(records, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'finance_2026_records.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // --- 清除全部 ---
+    clearBtn.addEventListener('click', () => {
+      if (confirm('確定要清除全部紀錄嗎？此動作無法復原。')) {
+        records = [];
+        editingId = null;
+        submitBtn.textContent = '確認匯入';
+        form.reset();
+        persistAndRender();
+      }
+    });
+
+    // --- 過濾 ---
+    monthFilter.addEventListener('change', render);
+
+    // --- 表格與統計 ---
+    function renderTable(filtered) {
+      recordsTableBody.innerHTML = '';
+      filtered.forEach(r => {
+        const tr = document.createElement('tr');
+        const typeLabel = r.type === 'income' ? '收入' : '支出';
+        tr.innerHTML = `
+          <td>${r.date}</td>
+          <td>${typeLabel}</td>
+          <td class="amount ${r.type}">${r.type === 'income' ? '+' : '-'}${formatCurrency(r.amount)}</td>
+          <td>${escapeHTML(r.desc || '')}</td>
+          <td class="actions">
+            <button class="btn edit" data-id="${r.id}">修改</button>
+            <button class="btn warn" data-id="${r.id}">刪除</button>
+          </td>
+        `;
+        recordsTableBody.appendChild(tr);
+      });
+      // 綁定操作
+      recordsTableBody.querySelectorAll('.btn.edit').forEach(btn => {
+        btn.addEventListener('click', () => editRecord(btn.dataset.id));
+      });
+      recordsTableBody.querySelectorAll('.btn.warn').forEach(btn => {
+        btn.addEventListener('click', () => deleteRecord(btn.dataset.id));
+      });
+    }
+
+    function renderSummary(records) {
+      const income = records.filter(r => r.type === 'income').reduce((s, r) => s + r.amount, 0);
+      const expense = records.filter(r => r.type === 'expense').reduce((s, r) => s + r.amount, 0);
+      sumIncomeEl.textContent = formatCurrency(income);
+      sumExpenseEl.textContent = formatCurrency(expense);
+      netAmountEl.textContent = formatCurrency(income - expense);
+      countInfoEl.textContent = `${records.length} 筆紀錄`;
+    }
+
+    function formatCurrency(n) {
+      return n.toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function escapeHTML(str) {
+      return str.replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    // --- 圖表 ---
+    const ctx = document.getElementById('monthChart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: ['01','02','03','04','05','06','07','08','09','10','11','12'],
+        datasets: [
+          { label: '收入', data: Array(12).fill(0), backgroundColor: 'rgba(34,197,94,0.6)', borderColor: 'rgba(34,197,94,1)', borderWidth: 1 },
+          { label: '支出', data: Array(12).fill(0), backgroundColor: 'rgba(239,68,68,0.6)', borderColor: 'rgba(239,68,68,1)', borderWidth: 1 }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { labels: { color: '#111' } },
+          tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}` } }
+        },
+        scales: {
+          x: { ticks: { color: '#555' }, grid: { color: '#eee' } },
+          y: { ticks: { color: '#555' }, grid: { color: '#eee' } }
+        }
+      }
+    });
+
+    function renderChart(allRecords, monthKey) {
+      const incomeByMonth = Array(12).fill(0);
+      const expenseByMonth = Array(12).fill(0);
+
+      allRecords.forEach(r => {
+        const [y, m] = r.date.split('-').map(Number);
+        if (y !== 2026) return;
+        const idx = m - 1;
+        if (r.type === 'income') incomeByMonth[idx] += r.amount;
+        else expenseByMonth[idx] += r.amount;
+      });
+
+      if (monthKey !== 'all') {
+        const monthNum = Number(monthKey.split('-')[1]);
+        for (let i = 0; i < 12; i++) {
+          if (i !== monthNum - 1) {
+            incomeByMonth[i] = 0;
+            expenseByMonth[i] = 0;
+          }
+        }
+      }
+
+      chart.data.datasets[0].data = incomeByMonth;
+      chart.data.datasets[1].data = expenseByMonth;
+      chart.update();
+    }
+
+    // --- 持久化 + 渲染 ---
+    function persistAndRender() {
+      saveToURL(records);
+      saveToLocal(records);
+      render();
+    }
+
+    function render() {
+      const key = monthFilter.value;
+      const filtered = key === 'all' ? records : records.filter(r => r.date.startsWith(key));
+      renderTable(filtered);
+      renderSummary(filtered);
+      renderChart(records, key);
+    }
+
+    // 初始渲染
+    // 若網址沒有資料但 LocalStorage 有，將 LocalStorage 同步到網址
+    if (!loadFromURL()) saveToURL(records);
+    render();
+  </script>
+</body>
+</html>
